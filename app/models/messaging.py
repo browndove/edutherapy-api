@@ -1,12 +1,13 @@
-"""Conversations, messages and the appointment fields messaging needs (mirrors prisma/schema.prisma)."""
+"""Appointments, conversations and messages. These classes match the database exactly."""
 
 import enum
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String
+from sqlalchemy import Enum, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
+from app.models.types import EMPTY, NOW, Timestamp, fk
 from app.models.user import User
 
 
@@ -25,29 +26,44 @@ class AppointmentStatus(enum.StrEnum):
 
 class Appointment(Base):
     __tablename__ = "Appointment"
+    __table_args__ = (
+        Index("Appointment_counsellorId_startsAt_idx", "counsellorId", "startsAt"),
+        Index("Appointment_studentId_startsAt_idx", "studentId", "startsAt"),
+    )
 
-    id: Mapped[str] = mapped_column(String, primary_key=True)
-    student_id: Mapped[str] = mapped_column("studentId", ForeignKey("User.id"))
-    counsellor_id: Mapped[str] = mapped_column("counsellorId", ForeignKey("User.id"))
-    starts_at: Mapped[datetime] = mapped_column("startsAt", DateTime)
-    ends_at: Mapped[datetime] = mapped_column("endsAt", DateTime)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    student_id: Mapped[str] = mapped_column("studentId", Text, fk("User.id", "Appointment_studentId_fkey"))
+    counsellor_id: Mapped[str] = mapped_column(
+        "counsellorId", Text, fk("User.id", "Appointment_counsellorId_fkey")
+    )
+    starts_at: Mapped[datetime] = mapped_column("startsAt", Timestamp)
+    ends_at: Mapped[datetime] = mapped_column("endsAt", Timestamp)
     session_type: Mapped[SessionType] = mapped_column(
         "sessionType", Enum(SessionType, name="SessionType", create_type=False)
     )
     status: Mapped[AppointmentStatus] = mapped_column(
-        Enum(AppointmentStatus, name="AppointmentStatus", create_type=False)
+        Enum(AppointmentStatus, name="AppointmentStatus", create_type=False),
+        server_default=text("'SCHEDULED'::\"AppointmentStatus\""),
     )
-    meeting_link: Mapped[str | None] = mapped_column("meetingLink", String)
+    reason: Mapped[str] = mapped_column(Text, server_default=EMPTY)
+    meeting_link: Mapped[str | None] = mapped_column("meetingLink", Text)
+    created_at: Mapped[datetime] = mapped_column("createdAt", Timestamp, server_default=NOW)
+    cancelled_at: Mapped[datetime | None] = mapped_column("cancelledAt", Timestamp)
 
 
 class Conversation(Base):
     __tablename__ = "Conversation"
+    __table_args__ = (
+        Index("Conversation_studentId_counsellorId_key", "studentId", "counsellorId", unique=True),
+    )
 
-    id: Mapped[str] = mapped_column(String, primary_key=True)
-    student_id: Mapped[str] = mapped_column("studentId", ForeignKey("User.id"))
-    counsellor_id: Mapped[str] = mapped_column("counsellorId", ForeignKey("User.id"))
-    created_at: Mapped[datetime] = mapped_column("createdAt", DateTime)
-    updated_at: Mapped[datetime] = mapped_column("updatedAt", DateTime)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    student_id: Mapped[str] = mapped_column("studentId", Text, fk("User.id", "Conversation_studentId_fkey"))
+    counsellor_id: Mapped[str] = mapped_column(
+        "counsellorId", Text, fk("User.id", "Conversation_counsellorId_fkey")
+    )
+    created_at: Mapped[datetime] = mapped_column("createdAt", Timestamp, server_default=NOW)
+    updated_at: Mapped[datetime] = mapped_column("updatedAt", Timestamp)
 
     student: Mapped[User] = relationship(foreign_keys=[student_id])
     counsellor: Mapped[User] = relationship(foreign_keys=[counsellor_id])
@@ -61,10 +77,13 @@ class Conversation(Base):
 
 class Message(Base):
     __tablename__ = "Message"
+    __table_args__ = (Index("Message_conversationId_createdAt_idx", "conversationId", "createdAt"),)
 
-    id: Mapped[str] = mapped_column(String, primary_key=True)
-    conversation_id: Mapped[str] = mapped_column("conversationId", ForeignKey("Conversation.id"))
-    sender_id: Mapped[str] = mapped_column("senderId", ForeignKey("User.id"))
-    body: Mapped[str] = mapped_column(String)
-    created_at: Mapped[datetime] = mapped_column("createdAt", DateTime)
-    read_at: Mapped[datetime | None] = mapped_column("readAt", DateTime)
+    id: Mapped[str] = mapped_column(Text, primary_key=True)
+    conversation_id: Mapped[str] = mapped_column(
+        "conversationId", Text, fk("Conversation.id", "Message_conversationId_fkey")
+    )
+    sender_id: Mapped[str] = mapped_column("senderId", Text, fk("User.id", "Message_senderId_fkey"))
+    body: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column("createdAt", Timestamp, server_default=NOW)
+    read_at: Mapped[datetime | None] = mapped_column("readAt", Timestamp)

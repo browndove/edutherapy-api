@@ -3,6 +3,7 @@ fastapi>=0.115
 uvicorn[standard]>=0.32       # [standard] adds WebSockets and faster reload
 sqlalchemy>=2.0.36
 psycopg[binary]>=3.2.3        # PostgreSQL driver
+alembic>=1.14                 # database migrations (this service owns the schema)
 pydantic>=2.10
 pydantic-settings>=2.6
 pyjwt>=2.10                   # reads the Next.js login token (HS256)
