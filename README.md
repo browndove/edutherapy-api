@@ -32,6 +32,28 @@ uvicorn app.main:app --reload --port 8000
 
 For demo users, run `npm run db:seed` in the website project after `alembic upgrade head`.
 
+## Deploy (Railway)
+
+The repo has a `Dockerfile` and `railway.json`, so Railway builds the container directly. On start it
+runs `alembic upgrade head` (creates or updates the tables), then serves on Railway's `$PORT`.
+Railway checks `/api/v1/health` before switching traffic to a new deployment.
+
+1. In the Railway project, add a **PostgreSQL** database (**+ New → Database → PostgreSQL**).
+2. In this service's **Variables**, set:
+
+   | Variable | Value |
+   | --- | --- |
+   | `DATABASE_URL` | `${{Postgres.DATABASE_URL}}` (a reference to the database above) |
+   | `AUTH_SECRET` | the same value as the website's `AUTH_SECRET` (32+ random characters) |
+   | `ALLOWED_ORIGINS` | the website's address, e.g. `https://edutherapy.vercel.app` |
+   | `ENVIRONMENT` | `production` (hides `/docs`) |
+
+3. **Settings → Networking → Generate Domain** to get the API's public address. Put it in the
+   website's `API_URL` (`https://...`) and `NEXT_PUBLIC_API_WS_URL` (`wss://...`).
+
+For demo users on the new database, run `npm run db:seed` from the website project once, with its
+`DATABASE_URL` pointing at Railway's database (use the **public** connection string).
+
 ## Tests and lint
 
 ```bash
