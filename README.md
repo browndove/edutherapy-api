@@ -34,8 +34,10 @@ For demo users, run `npm run db:seed` in the website project after `alembic upgr
 
 ## Deploy (Railway)
 
-The repo has a `Dockerfile` and `railway.json`, so Railway builds the container directly. On start it
-runs `alembic upgrade head` (creates or updates the tables), then serves on Railway's `$PORT`.
+The repo has a `Dockerfile` and `railway.json`, so Railway builds the container directly. On start,
+`scripts/start.sh` checks the settings, runs `alembic upgrade head` (creates or updates the tables),
+then serves on Railway's `$PORT`. `railway.json` sets this start command, so a Custom Start Command
+typed in the Railway dashboard is ignored (leave that box empty).
 Railway checks `/api/v1/health` before switching traffic to a new deployment.
 
 1. In the Railway project, add a **PostgreSQL** database (**+ New → Database → PostgreSQL**).
