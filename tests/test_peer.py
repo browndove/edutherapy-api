@@ -186,3 +186,51 @@ def test_request_arrives_live(client, s):
     with client.websocket_connect(f"/api/v1/ws?ticket={ticket}") as ws:
         ask(client, ama, kojo.email)
         assert ws.receive_json()["type"] == "request"
+
+
+def search(client, me: User, q: str) -> list[dict]:
+    r = client.get("/api/v1/peer/students", params={"q": q}, headers=auth(me))
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_name_search_shows_names_only_and_hides_the_right_people(client, s):
+    ama = s["ama"]
+    names = [m["fullName"] for m in search(client, ama, "o")]  # too short: nothing
+    assert names == []
+    found = search(client, ama, "koj")
+    assert [m["fullName"] for m in found] == ["Kojo"]
+    assert set(found[0]) == {"id", "fullName", "state", "chatId"}  # no email or student ID
+    assert search(client, ama, "ama") == []  # never yourself
+    assert search(client, ama, "not activ") == []  # accounts that can't log in yet
+    assert search(client, ama, "counsellor") == []  # students only
+    assert search(client, ama, "%") == [] and search(client, ama, "__") == []  # wildcards are literal
+
+
+def test_search_hides_blocks_both_ways(client, s):
+    ama, kojo = s["ama"], s["kojo"]
+    client.post(f"/api/v1/peer/blocks/{ama.id}", headers=auth(kojo))
+    assert search(client, ama, "kojo") == []
+    assert search(client, kojo, "ama") == []
+
+
+def test_request_from_search_and_states(client, s):
+    ama, kojo, esi = s["ama"], s["kojo"], s["esi"]
+    r = client.post("/api/v1/peer/requests", json={"userId": kojo.id}, headers=auth(ama))
+    assert r.status_code == 202 and r.json()["message"].startswith(GENERIC)
+    assert search(client, ama, "kojo")[0]["state"] == "requested"
+    assert search(client, kojo, "ama")[0]["state"] == "incoming"
+
+    req = inbox(client, kojo)["requests"][0]
+    client.post(f"/api/v1/peer/requests/{req['id']}/decline", headers=auth(kojo))
+    assert search(client, ama, "kojo")[0]["state"] == "requested"  # the decline stays private
+    assert search(client, kojo, "ama")[0]["state"] == "none"  # Kojo may still ask Ama himself
+
+    chat_id = connect(client, ama, esi)
+    match = search(client, ama, "esi")[0]
+    assert match["state"] == "chatting" and match["chatId"] == chat_id
+
+
+def test_request_needs_a_target(client, s):
+    r = client.post("/api/v1/peer/requests", json={"note": "hi"}, headers=auth(s["ama"]))
+    assert r.status_code == 422

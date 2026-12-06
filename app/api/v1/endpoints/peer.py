@@ -2,13 +2,13 @@
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 
 from app.api.deps import DbSession, require_roles
 from app.core.realtime import hub
 from app.models import Role, User
 from app.schemas.messaging import MessageOut, SendMessageIn, StartConversationOut
-from app.schemas.peer import PeerChatDetail, PeerInbox, PeerRequestIn, PeerRequestSent
+from app.schemas.peer import PeerChatDetail, PeerInbox, PeerRequestIn, PeerRequestSent, StudentMatch
 from app.services import peer
 
 router = APIRouter(prefix="/peer", tags=["student chats"])
@@ -22,10 +22,17 @@ def peer_inbox(db: DbSession, me: Student):
     return peer.inbox(db, me)
 
 
+@router.get("/students", response_model=list[StudentMatch], **ALIASES)
+def search_students(db: DbSession, me: Student, q: str = Query("", max_length=80)):
+    """Find students by name (2+ characters, up to 8). Names only; blocked people never appear."""
+    return peer.search_students(db, me, q)
+
+
 @router.post("/requests", response_model=PeerRequestSent, status_code=status.HTTP_202_ACCEPTED, **ALIASES)
 async def send_request(payload: PeerRequestIn, db: DbSession, me: Student):
-    """Ask a student to chat, by their university email or student ID. The answer is always the same."""
-    notify = peer.request_chat(db, me, payload.identifier, payload.note)
+    """Ask a student to chat: one picked from name search (userId), or by email / student ID.
+    The answer is always the same."""
+    notify = peer.request_chat(db, me, payload.identifier, payload.note, payload.user_id)
     if notify:
         await hub.send_to_users([notify, me.id], {"type": "request"})
     return PeerRequestSent()

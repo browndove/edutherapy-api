@@ -20,12 +20,16 @@ from app.core.ids import new_id
 from app.core.time import utcnow
 from app.models import Block, PeerConversation, PeerMessage, PeerStatus, Role, User
 from app.schemas.messaging import MessageOut, PersonOut
-from app.schemas.peer import IncomingRequest, PeerChatDetail, PeerChatSummary, PeerInbox
+from app.schemas.peer import IncomingRequest, PeerChatDetail, PeerChatSummary, PeerInbox, StudentMatch
 from app.services.messaging import HISTORY_LIMIT, _check_rate
 
 REQUEST_LIMIT = 10  # requests
 REQUEST_WINDOW = 3600.0  # per hour
 _requests: dict[str, deque[float]] = defaultdict(deque)
+SEARCH_LIMIT = 30  # searches
+SEARCH_WINDOW = 60.0  # per minute
+_searches: dict[str, deque[float]] = defaultdict(deque)
+SEARCH_RESULTS = 8
 
 
 def _not_found() -> HTTPException:
@@ -61,16 +65,85 @@ def _require_student(user: User) -> None:
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Chats between students are for students only.")
 
 
-def _check_request_rate(user_id: str) -> None:
+def _limit(store: dict[str, deque[float]], user_id: str, limit: int, window: float, message: str) -> None:
     now = time.monotonic()
-    q = _requests[user_id]
-    while q and now - q[0] > REQUEST_WINDOW:
+    q = store[user_id]
+    while q and now - q[0] > window:
         q.popleft()
-    if len(q) >= REQUEST_LIMIT:
-        raise HTTPException(
-            status.HTTP_429_TOO_MANY_REQUESTS, "You've sent a lot of requests. Please try again later."
-        )
+    if len(q) >= limit:
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, message)
     q.append(now)
+
+
+def _check_request_rate(user_id: str) -> None:
+    _limit(
+        _requests,
+        user_id,
+        REQUEST_LIMIT,
+        REQUEST_WINDOW,
+        "You've sent a lot of requests. Please try again later.",
+    )
+
+
+def _like_pattern(text: str) -> str:
+    """Contains-match pattern with LIKE's special characters escaped (escape character: backslash)."""
+    return "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+
+
+def search_students(db: Session, me: User, query: str) -> list[StudentMatch]:
+    """Students whose name contains the query (2+ characters). Names only; people in a block with
+    you (either way) never appear; at most 8 results."""
+    _require_student(me)
+    q = " ".join(query.split())
+    if len(q) < 2:
+        return []
+    _limit(_searches, me.id, SEARCH_LIMIT, SEARCH_WINDOW, "Too many searches. Please wait a moment.")
+
+    blocked = select(Block.blocked_id).where(Block.blocker_id == me.id)
+    blocked_me = select(Block.blocker_id).where(Block.blocked_id == me.id)
+    students = db.scalars(
+        select(User)
+        .where(
+            User.role == Role.STUDENT,
+            User.is_active.is_(True),
+            User.password_hash != "",
+            User.id != me.id,
+            User.full_name.ilike(_like_pattern(q), escape="\\"),
+            User.id.not_in(blocked),
+            User.id.not_in(blocked_me),
+        )
+        .order_by(func.lower(User.full_name))
+        .limit(SEARCH_RESULTS)
+    ).all()
+    if not students:
+        return []
+
+    mine = or_(PeerConversation.user_a_id == me.id, PeerConversation.user_b_id == me.id)
+    ids = [u.id for u in students]
+    pairs = {
+        c.other_id(me.id): c
+        for c in db.scalars(
+            select(PeerConversation).where(
+                mine, or_(PeerConversation.user_a_id.in_(ids), PeerConversation.user_b_id.in_(ids))
+            )
+        )
+    }
+    out = []
+    for u in students:
+        c = pairs.get(u.id)
+        if c is None:
+            out.append(StudentMatch(id=u.id, full_name=u.full_name))
+        elif c.status == PeerStatus.ACCEPTED:
+            out.append(StudentMatch(id=u.id, full_name=u.full_name, state="chatting", chat_id=c.id))
+        elif c.status == PeerStatus.PENDING and c.requested_by_id != me.id:
+            out.append(StudentMatch(id=u.id, full_name=u.full_name, state="incoming"))
+        elif c.requested_by_id == me.id:
+            # Waiting or declined look the same ("requested"), so a decline stays private.
+            out.append(StudentMatch(id=u.id, full_name=u.full_name, state="requested"))
+        else:
+            # I declined them earlier: I may ask them now.
+            out.append(StudentMatch(id=u.id, full_name=u.full_name))
+    return out
 
 
 def _load(db: Session, chat_id: str, me: User) -> PeerConversation:
@@ -97,14 +170,22 @@ def _find_student(db: Session, identifier: str) -> User | None:
     ).first()
 
 
-def request_chat(db: Session, me: User, identifier: str, note: str) -> str | None:
-    """Ask another student to chat. Returns the id of whoever should be notified live, or None.
+def _student_by_id(db: Session, user_id: str) -> User | None:
+    user = db.get(User, user_id)
+    if user is None or user.role != Role.STUDENT or not user.is_active or not user.password_hash:
+        return None
+    return user
+
+
+def request_chat(db: Session, me: User, identifier: str, note: str, user_id: str | None = None) -> str | None:
+    """Ask another student to chat (picked by name search, or by email / student ID).
+    Returns the id of whoever should be notified live, or None.
 
     Every path returns normally, so the caller always gives the same answer.
     """
     _require_student(me)
     _check_request_rate(me.id)
-    target = _find_student(db, identifier)
+    target = _student_by_id(db, user_id) if user_id else _find_student(db, identifier)
     if target is None or target.id == me.id or _either_blocked(db, me.id, target.id):
         return None
 

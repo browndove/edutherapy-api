@@ -1,6 +1,8 @@
 """JSON for student-to-student chats."""
 
-from pydantic import Field, field_validator
+from typing import Literal
+
+from pydantic import Field, field_validator, model_validator
 
 from app.core.time import UtcDatetime
 from app.schemas.messaging import MessageOut, PersonOut
@@ -8,15 +10,23 @@ from app.schemas.user import ApiModel
 
 
 class PeerRequestIn(ApiModel):
-    """Who to ask: their university email or student ID. An optional short note says who you are."""
+    """Who to ask: a student picked from name search (userId), or their university email or student ID.
+    An optional short note says who you are."""
 
-    identifier: str = Field(min_length=3, max_length=200)
+    user_id: str | None = None
+    identifier: str = Field(default="", max_length=200)
     note: str = Field(default="", max_length=400)
 
     @field_validator("identifier")
     @classmethod
     def _strip(cls, v: str) -> str:
         return v.strip()
+
+    @model_validator(mode="after")
+    def _one_target(self) -> "PeerRequestIn":
+        if not self.user_id and len(self.identifier) < 3:
+            raise ValueError("Choose a student, or enter their university email or student ID.")
+        return self
 
     @field_validator("note")
     @classmethod
@@ -62,3 +72,14 @@ class PeerChatDetail(ApiModel):
     unread_count: int = 0
     blocked_by_me: bool = False
     can_message: bool = True
+
+
+class StudentMatch(ApiModel):
+    """A name-search result. Names only: emails and student IDs are never shown to other students."""
+
+    id: str
+    full_name: str
+    # none: you can ask. requested: you've asked (also shown if they declined, so declines stay private).
+    # incoming: they've asked you. chatting: you already have a chat (chat_id is set).
+    state: Literal["none", "requested", "incoming", "chatting"] = "none"
+    chat_id: str | None = None
