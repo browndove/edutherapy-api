@@ -1,0 +1,10 @@
+# Runtime
+fastapi>=0.115
+uvicorn[standard]>=0.32       # [standard] adds WebSockets and faster reload
+sqlalchemy>=2.0.36
+psycopg[binary]>=3.2.3        # PostgreSQL driver
+pydantic>=2.10
+pydantic-settings>=2.6
+pyjwt>=2.10                   # reads the Next.js login token (HS256)
+bcrypt>=4.2,<5.1           # same password hashes as the Next.js app (bcryptjs); 5.1 has no prebuilt wheel for Intel Macs
+python-dotenv>=1.0
