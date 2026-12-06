@@ -19,7 +19,7 @@ from app.schemas.messaging import (
     StartConversationOut,
     UnreadCountOut,
 )
-from app.services import messaging, peer
+from app.services import messaging, peer, presence
 
 router = APIRouter(tags=["messages"])
 Chatter = Annotated[User, Depends(require_roles(Role.STUDENT, Role.COUNSELLOR))]
@@ -108,7 +108,8 @@ async def live_updates(ws: WebSocket, ticket: str = Query("")):
         return
 
     await ws.accept()
-    await hub.connect(user_id, ws)
+    if await hub.connect(user_id, ws):
+        await _announce(user_id)
     try:
         while True:
             # Clients may send "ping" to keep proxies from closing an idle socket.
@@ -117,4 +118,13 @@ async def live_updates(ws: WebSocket, ticket: str = Query("")):
     except WebSocketDisconnect:
         pass
     finally:
-        await hub.disconnect(user_id, ws)
+        if await hub.disconnect(user_id, ws):
+            await _announce(user_id)
+
+
+async def _announce(user_id: str) -> None:
+    """Tell this user's chat contacts that they came online or went offline."""
+    with SessionLocal() as db:
+        targets = presence.contacts(db, user_id)
+    if targets:
+        await hub.send_to_users(targets, presence.event(user_id))

@@ -178,3 +178,22 @@ def test_websocket_rejects_bad_ticket(client, people):
     with pytest.raises(WebSocketDisconnect):
         with client.websocket_connect("/api/v1/ws?ticket=nonsense") as ws:
             ws.receive_json()
+
+
+def test_presence_online_offline_and_last_seen(client, people):
+    s, c = people["student"], people["counsellor"]
+    cid = start(client, s, c)
+    assert client.get(f"/api/v1/conversations/{cid}", headers=auth(s)).json()["presence"]["online"] is False
+
+    s_ticket = client.post("/api/v1/ws-ticket", headers=auth(s)).json()["ticket"]
+    with client.websocket_connect(f"/api/v1/ws?ticket={s_ticket}") as student_ws:
+        c_ticket = client.post("/api/v1/ws-ticket", headers=auth(c)).json()["ticket"]
+        with client.websocket_connect(f"/api/v1/ws?ticket={c_ticket}"):
+            event = student_ws.receive_json()  # the student hears the counsellor come online
+            assert event == {"type": "presence", "userId": c.id, "online": True, "lastSeenAt": None}
+            detail = client.get(f"/api/v1/conversations/{cid}", headers=auth(s)).json()
+            assert detail["presence"]["online"] is True
+        gone = student_ws.receive_json()  # ...and go offline, with a last-seen time
+        assert gone["type"] == "presence" and gone["online"] is False and gone["lastSeenAt"].endswith("Z")
+    detail = client.get(f"/api/v1/conversations/{cid}", headers=auth(s)).json()
+    assert detail["presence"]["online"] is False and detail["presence"]["lastSeenAt"]

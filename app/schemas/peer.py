@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 
 from app.core.time import UtcDatetime
-from app.schemas.messaging import MessageOut, PersonOut
+from app.schemas.messaging import MessageOut, PersonOut, PresenceOut
 from app.schemas.user import ApiModel
 
 
@@ -72,6 +72,7 @@ class PeerChatDetail(ApiModel):
     unread_count: int = 0
     blocked_by_me: bool = False
     can_message: bool = True
+    presence: PresenceOut = PresenceOut()
 
 
 class StudentMatch(ApiModel):

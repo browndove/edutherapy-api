@@ -234,3 +234,19 @@ def test_request_from_search_and_states(client, s):
 def test_request_needs_a_target(client, s):
     r = client.post("/api/v1/peer/requests", json={"note": "hi"}, headers=auth(s["ama"]))
     assert r.status_code == 422
+
+
+def test_blocking_hides_online_status(client, s):
+    ama, kojo = s["ama"], s["kojo"]
+    chat_id = connect(client, ama, kojo)
+    ticket = client.post("/api/v1/ws-ticket", headers=auth(kojo)).json()["ticket"]
+    with client.websocket_connect(f"/api/v1/ws?ticket={ticket}"):
+        assert (
+            client.get(f"/api/v1/peer/chats/{chat_id}", headers=auth(ama)).json()["presence"]["online"]
+            is True
+        )
+        client.post(f"/api/v1/peer/blocks/{ama.id}", headers=auth(kojo))
+        assert (
+            client.get(f"/api/v1/peer/chats/{chat_id}", headers=auth(ama)).json()["presence"]["online"]
+            is False
+        )

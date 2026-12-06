@@ -17,6 +17,7 @@ from app.schemas.messaging import (
     PersonOut,
     SessionOut,
 )
+from app.services.presence import presence_of
 
 HISTORY_LIMIT = 300
 RATE_LIMIT = 30  # messages
@@ -194,6 +195,7 @@ def detail(db: Session, conversation_id: str, user: User) -> ConversationDetail:
         first_unread_id=unread[0].id if unread else None,
         unread_count=len(unread),
         next_session=SessionOut.model_validate(next_session) if next_session else None,
+        presence=presence_of(convo.other_party(user.id).id),
     )
 
 

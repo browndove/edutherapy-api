@@ -16,6 +16,13 @@ class PersonOut(ApiModel):
     subtitle: str = ""
 
 
+class PresenceOut(ApiModel):
+    """Whether someone has EduTherapy open right now, or when they were last seen (if known)."""
+
+    online: bool = False
+    last_seen_at: UtcDatetime | None = None
+
+
 class MessageOut(ApiModel):
     id: str
     conversation_id: str
@@ -50,6 +57,7 @@ class ConversationDetail(ApiModel):
     first_unread_id: str | None = None
     unread_count: int = 0
     next_session: SessionOut | None = None
+    presence: PresenceOut = PresenceOut()
 
 
 class StartConversationIn(ApiModel):

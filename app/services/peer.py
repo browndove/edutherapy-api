@@ -22,6 +22,7 @@ from app.models import Block, PeerConversation, PeerMessage, PeerStatus, Role, U
 from app.schemas.messaging import MessageOut, PersonOut
 from app.schemas.peer import IncomingRequest, PeerChatDetail, PeerChatSummary, PeerInbox, StudentMatch
 from app.services.messaging import HISTORY_LIMIT, _check_rate
+from app.services.presence import presence_of
 
 REQUEST_LIMIT = 10  # requests
 REQUEST_WINDOW = 3600.0  # per hour
@@ -331,6 +332,7 @@ def detail(db: Session, chat_id: str, me: User) -> PeerChatDetail:
     messages = list(reversed(recent))
     unread = [m for m in messages if m.sender_id != me.id and m.read_at is None]
     blocked_by_me = _blocked(db, me.id, other_id)
+    blocked_me = _blocked(db, other_id, me.id)
     return PeerChatDetail(
         id=convo.id,
         other=_person(convo.other_party(me.id)),
@@ -338,7 +340,8 @@ def detail(db: Session, chat_id: str, me: User) -> PeerChatDetail:
         first_unread_id=unread[0].id if unread else None,
         unread_count=len(unread),
         blocked_by_me=blocked_by_me,
-        can_message=not (blocked_by_me or _blocked(db, other_id, me.id)),
+        can_message=not (blocked_by_me or blocked_me),
+        presence=presence_of(other_id, hidden=blocked_by_me or blocked_me),
     )
 
 
