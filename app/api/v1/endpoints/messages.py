@@ -19,7 +19,7 @@ from app.schemas.messaging import (
     StartConversationOut,
     UnreadCountOut,
 )
-from app.services import messaging
+from app.services import messaging, peer
 
 router = APIRouter(tags=["messages"])
 Chatter = Annotated[User, Depends(require_roles(Role.STUDENT, Role.COUNSELLOR))]
@@ -78,10 +78,10 @@ async def send_message(conversation_id: str, payload: SendMessageIn, db: DbSessi
 
 @router.get("/messages/unread-count", response_model=UnreadCountOut, **ALIASES)
 def get_unread_count(db: DbSession, user: CurrentUser):
-    """Unread messages across all your conversations (0 for admins)."""
+    """Unread messages in all your chats, plus student chat requests waiting for you (0 for admins)."""
     if user.role not in (Role.STUDENT, Role.COUNSELLOR):
         return UnreadCountOut(count=0)
-    return UnreadCountOut(count=messaging.unread_count(db, user))
+    return UnreadCountOut(count=messaging.unread_count(db, user) + peer.unread_count(db, user))
 
 
 @router.post("/ws-ticket")
