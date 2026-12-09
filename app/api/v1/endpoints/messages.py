@@ -70,6 +70,7 @@ async def send_message(conversation_id: str, payload: SendMessageIn, db: DbSessi
         {
             "type": "message",
             "conversationId": convo.id,
+            "senderName": user.full_name,
             "message": out.model_dump(mode="json", by_alias=True),
         },
     )

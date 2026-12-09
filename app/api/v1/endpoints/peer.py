@@ -34,14 +34,19 @@ async def send_request(payload: PeerRequestIn, db: DbSession, me: Student):
     The answer is always the same."""
     notify = peer.request_chat(db, me, payload.identifier, payload.note, payload.user_id)
     if notify:
-        await hub.send_to_users([notify, me.id], {"type": "request"})
+        await hub.send_to_users(
+            [notify, me.id], {"type": "request", "from": me.id, "senderName": me.full_name}
+        )
     return PeerRequestSent()
 
 
 @router.post("/requests/{chat_id}/accept", response_model=StartConversationOut, **ALIASES)
 async def accept_request(chat_id: str, db: DbSession, me: Student):
     convo = peer.accept(db, chat_id, me)
-    await hub.send_to_users(peer.participants(convo), {"type": "request", "chatId": convo.id})
+    await hub.send_to_users(
+        peer.participants(convo),
+        {"type": "request", "chatId": convo.id, "accepted": True, "from": me.id, "senderName": me.full_name},
+    )
     return StartConversationOut(id=convo.id)
 
 
@@ -64,7 +69,12 @@ async def send_peer_message(chat_id: str, payload: SendMessageIn, db: DbSession,
     out = MessageOut.model_validate(msg)
     await hub.send_to_users(
         peer.participants(convo),
-        {"type": "message", "chatId": convo.id, "message": out.model_dump(mode="json", by_alias=True)},
+        {
+            "type": "message",
+            "chatId": convo.id,
+            "senderName": me.full_name,
+            "message": out.model_dump(mode="json", by_alias=True),
+        },
     )
     return out
 
