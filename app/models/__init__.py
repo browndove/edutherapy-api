@@ -1,5 +1,6 @@
 from app.models.messaging import Appointment, AppointmentStatus, Conversation, Message, SessionType
 from app.models.peer import Block, PeerConversation, PeerMessage, PeerStatus
+from app.models.reminder import Reminder
 from app.models.user import CounsellorProfile, Role, User
 
 __all__ = [
@@ -12,6 +13,7 @@ __all__ = [
     "PeerConversation",
     "PeerMessage",
     "PeerStatus",
+    "Reminder",
     "Role",
     "SessionType",
     "User",
